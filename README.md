@@ -1,12 +1,24 @@
 # Colab GPU Studio
 
+**简体中文** · [繁體中文](docs/README.zh-TW.md) · [English](docs/README.en.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md)
+
+[![AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2563eb)](LICENSE)
+
 一个管理 Google Colab GPU 会话的 Windows 桌面工具。选好想用的显卡，按优先级尝试申请，分配后用 `nvidia-smi` 核对型号和显存。部署完成后，编程客户端可以一直使用同一个本地 API 地址。
 
-**最初想解决的三个问题**　到底抽到了什么卡？现在烧多少 CU？换机器后，能不能不用再给每个客户端改地址？
+**抽到的是哪张卡？每小时消耗多少 CU？现在跑的到底是哪个模型？** 总览把这三个答案放在同一屏。上方是所有账号的合计，下方按机器显示模型、量化、上下文和生成速度。
+
+![总览仪表盘显示一台 G4、当前模型的 1M 上下文和显存占用](docs/dashboard.png)
+
+*界面使用简体中文。截图中的账号、余额、费率和运行数据均为模拟值。部署页另有历史测速，仅供参考。*
+
+## 按优先级申请 GPU
+
+在左侧勾选可以接受的卡型，把最想要的排在第一位。右侧可以选择只试一轮，或设置再次尝试的间隔和无人确认时的释放时间。
 
 ![Colab GPU Studio 的抽卡界面，左侧选择显卡和优先级，右侧设置轮询间隔与无人确认释放时间](docs/gacha.png)
 
-*截图使用示例账号和模拟余额。实际可用的卡型、价格和运行时长由 Colab 决定。*
+实际可用的卡型、价格和运行时长由 Colab 决定。
 
 ## 第一次运行
 
@@ -48,6 +60,10 @@ uv sync --locked --python 3.13
 
 ## Qwen4 部署选择
 
+左侧是机器上次探测到的配置，右侧是准备部署的方案。选择预设只会更新预览，点击「一键开始部署」才会替换服务。
+
+![部署页左侧对比 Strata、Basalt 和 llama.cpp，右侧预览量化、上下文及 KV 缓存](docs/deploy.png)
+
 | 场景 | 引擎与预设 | 默认参数 |
 | --- | --- | --- |
 | G4 单人编程 | [Basalt](https://github.com/jesdga95/basalt/releases/tag/v0.7.3) · [SC117 NVFP4](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Basalt) | DFlash2、256K、单路，独立权重包约 34.4 GB |
@@ -64,6 +80,20 @@ uv sync --locked --python 3.13
 - 管理界面可以执行云端命令，默认仅供本机使用。不要将管理端口、网关或代理管理页面直接暴露到公网。部署预设可能创建临时公网隧道，请妥善保管地址和密钥。
 - OAuth 凭据使用系统凭据管理器。项目下的 `data/` 还会保存账号配置、会话、密钥、订阅和日志。分享截图或提交 Issue 前，请遮住邮箱、密钥、隧道地址、订阅链接与 Webhook。
 - Studio 运行期间请避免在外部终端同时切换 Colab CLI 登录账号，以免干扰凭据管理。
+
+## 参与贡献
+
+欢迎在 [Issues](https://github.com/gongzhang9396-ui/colab-gpu-studio/issues) 反馈问题，或提交 Pull Request。请附复现步骤、预期和实际结果。部署问题请注明 GPU、显存、引擎和预设。只贴脱敏后的相关日志。
+
+在项目目录运行 `uv run --locked python -m unittest discover -s tests -v`。部分测试需要 Node.js 和 Bash。修改界面时，请附使用示例数据的截图。
+
+## 许可证与免责声明
+
+Copyright © 2026 gongzhang9396-ui
+
+本项目按 [GNU AGPL 第 3 版](LICENSE)（`AGPL-3.0-only`）授权。允许商用。分发修改版时须遵守同一许可证的源码提供要求。如果修改后的程序支持用户通过网络远程交互，还须显著提供免费获取该版本对应源码的入口。第三方工具和模型各自适用其原有许可。
+
+本项目与 Google 无隶属关系，按现状提供，不作任何保证。请自行确认账号权限、用量和费用，重要数据请另行保存。
 
 ## 致谢
 
