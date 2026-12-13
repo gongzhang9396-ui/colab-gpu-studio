@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colab GPU Studio</title>
+  <link rel="icon" href="/static/app_icon.png" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img class="brand-icon" src="/static/app_icon.png" alt="Logo" />
+        <div>
+          <div class="brand-title">Colab GPU Studio</div>
+          <div class="brand-sub">抽卡 · 托管 · 保活 · 本地网关</div>
+        </div>
+      </div>
+
+      <div class="account-picker">
+        <label>当前操作账号</label>
+        <select id="sidebarAccountSelect"></select>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-left"><span>📊</span><span>总览仪表盘</span></span>
+        </button>
+        <button class="nav-item" data-view="gacha">
+          <span class="nav-left"><span>🎯</span><span>智能抽卡 / 蹲卡</span></span>
+          <span class="nav-badge" id="navGachaBadge">空闲</span>
+        </button>
+        <button class="nav-item" data-view="sessions">
+          <span class="nav-left"><span>🖥️</span><span>会话与保活</span></span>
+          <span class="nav-badge" id="navSessBadge">0</span>
+        </button>
+        <button class="nav-item" data-view="deploy">
+          <span class="nav-left"><span>🚀</span><span>一键云端部署</span></span>
+        </button>
+        <button class="nav-item" data-view="gateway">
+          <span class="nav-left"><span>🔀</span><span>本地固定网关</span></span>
+          <span class="nav-badge live" id="navGwBadge">8888</span>
+        </button>
+        <button class="nav-item" data-view="proxy">
+          <span class="nav-left"><span>🌍</span><span>机房与代理池</span></span>
+          <span class="nav-badge" id="navProxyBadge">系统</span>
+        </button>
+        <button class="nav-item" data-view="accounts">
+          <span class="nav-left"><span>👥</span><span>多账号与设置</span></span>
+          <span class="nav-badge" id="navAccBadge">1</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="mini-meter">
+          <div class="mini-meter-row">
+            <span class="text-dim">全账号总 CU</span>
+            <strong class="text-emerald" id="sideBalance">--</strong>
+          </div>
+          <div class="mini-meter-row">
+            <span>全账号速率</span>
+            <span id="sideRate">0.00/hr</span>
+          </div>
+        </div>
+        <button class="btn btn-danger-solid" id="btnGlobalEmergencyStop">🛑 一键全部释放</button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-title">
+          <span id="topbarTitle">总览仪表盘</span>
+          <span class="status-pill" id="sseStatusPill">
+            <span class="dot green" id="sseDot"></span>
+            <span id="sseText">实时通道已连接</span>
+          </span>
+          <span class="status-pill hidden" id="loginPausePill" style="border-color:rgba(245,158,11,0.5); color:#fcd34d;">
+            <span class="dot amber"></span>
+            <span>多账号授权中（后台心跳已安全暂停）</span>
+          </span>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-sm" id="btnRefreshAll">🔄 刷新全部账号</button>
+          <button class="btn btn-sm btn-primary" id="btnQuickGacha">🎯 去抽卡</button>
+        </div>
+      </header>
+
+      <!-- Pending Win Confirmation Banner -->
+      <div class="win-banner hidden" id="winBanner">
+        <div class="win-banner-info">
+          <strong id="winBannerTitle">🎉 抽中显卡！请确认保留</strong>
+          <div id="winBannerDetail">--</div>
+        </div>
+        <div class="win-banner-actions">
+          <button class="btn btn-primary btn-sm" id="btnWinConfirmKeep">✅ 确认保留</button>
+          <button class="btn btn-success btn-sm" id="btnWinDeployQwen">保留并部署 Qwen4 · SC117 · Strata</button>
+          <button class="btn btn-danger btn-sm" id="btnWinDiscard">🗑 放弃释放</button>
+        </div>
+      </div>
+
+      <main class="content-scroll">
+        <!-- 1. Dashboard -->
+        <section class="view active" id="view-dashboard">
+          <div class="grid-4">
+            <div class="kpi-card">
+              <div class="kpi-label"><span>全账号 CU 总余额</span><span>💎</span></div>
+              <div class="kpi-val text-emerald" id="kpiBalance">--</div>
+              <div class="kpi-sub" id="kpiBalanceSub">已就绪账号: --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>全账号总烧点速率</span><span>⚡</span></div>
+              <div class="kpi-val text-amber" id="kpiRate">0.00 /hr</div>
+              <div class="kpi-sub" id="kpiHoursLeft">当前未计费</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>全账号在线 GPU</span><span>🖥️</span></div>
+              <div class="kpi-val text-cyan" id="kpiSessions">0 台</div>
+              <div class="kpi-sub" id="kpiKeepaliveCount">自动保活: 0 台</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>本地固定 OpenAI 网关</span><span>🔀</span></div>
+              <div class="kpi-val" id="kpiGateway">:8888</div>
+              <div class="kpi-sub" id="kpiGatewaySub">上游节点: 0 · 累计请求 0</div>
+            </div>
+          </div>
+
+          <div id="modelMonitor"></div>
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-head">
+              <div>
+                <div class="card-title">👥 多账号算力总览矩阵</div>
+                <div class="card-sub">支持无限扩展多个 Google Colab 账号，一眼对比余额、费率与在线机器</div>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-sm" id="btnDashRefreshAllAcc">🔄 同步全部账号</button>
+                <button class="btn btn-sm btn-primary" onclick="switchView('accounts')">➕ 管理 / 新增账号</button>
+              </div>
+            </div>
+            <table class="table">
+              <thead>
+                <tr><th>账号名称 / 等级</th><th>凭证状态</th><th>CU 余额</th><th>实时速率</th><th>在线机器</th><th>快捷操作</th></tr>
+              </thead>
+              <tbody id="dashAccountsMatrix"></tbody>
+            </table>
+          </div>
+
+          <div class="grid-asymmetric">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">🖥️ 当前活跃机器速览</div>
+                  <div class="card-sub">实时显存占用、24h 硬上限倒计时与快捷控制</div>
+                </div>
+                <button class="btn btn-sm" onclick="switchView('sessions')">管理全部 →</button>
+              </div>
+              <div id="dashSessionsList"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">⚡ 快捷接入本地固定网关</div>
+                  <div class="card-sub">填一次进 IDE / Coding Agent，以后换机不用改地址</div>
+                </div>
+                <button class="btn btn-sm" onclick="switchView('gateway')">配置网关 →</button>
+              </div>
+              <div class="endpoint-box">
+                <div class="endpoint-row">
+                  <span class="text-dim">Base URL: <strong class="text-cyan" id="dashGwUrl">http://127.0.0.1:8888/v1</strong></span>
+                  <button class="btn btn-sm" id="btnCopyDashUrl">复制</button>
+                </div>
+                <div class="endpoint-row">
+                  <span class="text-dim">API Key: <strong class="text-emerald" id="dashGwKey">—</strong></span>
+                  <button class="btn btn-sm" id="btnCopyDashKey">复制</button>
+                </div>
+                <div class="endpoint-row">
+                  <span class="text-dim">路由策略: <strong id="dashGwStrategy">KV 缓存粘性 + 最空闲</strong></span>
+                  <span class="tag emerald" id="dashGwUpstreams">0 上游</span>
+                </div>
+              </div>
+
+              <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+                <div class="card-title" style="margin-bottom: 8px;">🎯 抽卡引擎状态</div>
+                <div class="text-dim" id="dashGachaSummary">当前空闲</div>
+                <div style="display:flex; gap:8px; margin-top: 10px;">
+                  <button class="btn btn-primary btn-sm" id="btnDashStartGacha">🚀 启动温和蹲卡</button>
+                  <button class="btn btn-sm" id="btnDashProbeOnce">🎲 单次抽卡</button>
+                  <button class="btn btn-danger btn-sm" id="btnDashStopGacha">⏹ 停止</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Gacha Studio -->
+        <section class="view" id="view-gacha">
+          <div class="grid-asymmetric">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">🎯 目标显卡池与优先级</div>
+                  <div class="card-sub">按从上到下顺序温和申请，抽到后自动执行 nvidia-smi 核验，静默降级立即释放</div>
+                </div>
+              </div>
+              <div class="target-list" id="gachaTargetList"></div>
+
+              <div style="margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap;">
+                <button class="btn btn-primary btn-lg" id="btnGachaStart">🚀 开始定时温和蹲卡</button>
+                <button class="btn btn-lg" id="btnGachaOnce">🎲 立即单抽一轮</button>
+                <button class="btn btn-danger btn-lg" id="btnGachaStop">⏹ 停止蹲卡</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">⚙️ 蹲卡策略与防空烧保护</div>
+                <button class="btn btn-sm btn-success" id="btnSaveGachaCfg">💾 保存配置</button>
+              </div>
+              <div class="form-group">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                  <label style="margin:0;">参与本轮抽卡的账号池（可多选，按顺序轮询抽卡！）</label>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn btn-sm" id="btnPoolSelectAll">全选已登录</button>
+                    <button type="button" class="btn btn-sm" id="btnPoolSelectActive">仅选当前号</button>
+                  </div>
+                </div>
+                <div class="acc-pool-grid" id="gachaAccountPool"></div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>新会话名称</label>
+                  <input type="text" id="gachaSessionName" placeholder="gpu-studio" />
+                </div>
+                <div class="form-group">
+                  <label>温和轮询间隔（分钟，建议 5~10）</label>
+                  <input type="number" id="gachaInterval" min="3" max="120" value="8" />
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>无人确认自动释放（分钟，0=不自动放）</label>
+                  <input type="number" id="gachaAutoStop" min="0" max="120" value="15" />
+                </div>
+                <div class="form-group">
+                  <label>自动保活心跳间隔（分钟）</label>
+                  <input type="number" id="gachaKeepaliveMin" min="5" max="30" value="12" />
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>抽中自动部署预设</label>
+                  <select id="gachaAutoDeploy">
+                    <option value="">不自动部署（仅保留并弹窗提醒）</option>
+                    <option value="qwen4_strata_dflash2">Qwen4 · SC117 无审查 · Strata 单路（按显存选档）</option>
+                    <option value="qwen4_basalt" disabled>Qwen4 · SC117 无审查 · G4 用 Basalt，其余用 Strata</option>
+                    <option value="qwen4_pro">Qwen4 · SC117 无审查 · llama.cpp 共享并发</option>
+                    <option value="qwen35_35b_moe">Qwen3.5-35B-A3B 多模态极速版（L4 24G 首选）</option>
+                    <option value="qwen3_coder_30b">Qwen3-Coder-30B-A3B 代码 Agent 极速版（L4 24G）</option>
+                    <option value="qwen35_27b_dense">Qwen3.5-27B 稠密精研版 + 视觉（L4 24G）</option>
+                    <option value="qwen3_thinking_30b">Qwen3-30B-A3B-Thinking 深度推理版</option>
+                    <option value="qwen3_14b_fast">Qwen3-14B 无损 Q8_0 四路高并发打工版</option>
+                    <option value="qwen3_coder_next">Qwen3-Coder-Next 80B 代码旗舰（80G/96G 专属）</option>
+                    <option value="comfyui_studio">ComfyUI 生图/视频工作站</option>
+                    <option value="media_worker">自媒体音视频工具箱 (Whisper+FFmpeg)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>抽中后机房处理策略（选出口 IP 请去「机房与代理池」给各账号分配）</label>
+                  <select id="gachaDcFilter">
+                    <option value="ANY">🌍 跨区也全部保留（强烈推荐 · 抽到好卡即留，绝不误扔）</option>
+                    <option value="ASIA">⚠️ 严格仅留亚洲机房（抽到美/欧会自动释放重抽）</option>
+                    <option value="US">⚠️ 严格仅留美国机房（抽到亚/欧会自动释放重抽）</option>
+                    <option value="EU">⚠️ 严格仅留欧洲机房（抽到亚/美会自动释放重抽）</option>
+                  </select>
+                </div>
+              </div>
+              <div class="endpoint-box" style="margin: 6px 0 10px;">
+                <div class="endpoint-row">
+                  <span>🌍 当前抽卡出口: <strong class="text-cyan" id="gachaExitSummary">跟随系统默认网络</strong></span>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn btn-sm" id="btnGachaProbeIp">🔍 测出口 IP</button>
+                    <button type="button" class="btn btn-sm btn-primary" onclick="switchView('proxy')">配置地区代理池 →</button>
+                  </div>
+                </div>
+                <div class="text-dim mono" style="font-size:11.5px;" id="gachaEgressResult">提示：启用内置 Resin 代理池后，可独立选 US / SG / JP / EU 抽卡，不干扰本机 FlClash 上网。</div>
+              </div>
+              <div class="form-group">
+                <label>手机通知 Webhook（选填：飞书 / 钉钉 / 企业微信 / Bark）</label>
+                <input type="text" id="gachaWebhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
+              </div>
+              <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
+                <label class="check-row"><input type="checkbox" id="gachaSound" /> 抽中时播放提示音 + 托盘系统通知</label>
+                <label class="check-row"><input type="checkbox" id="gachaAutoKeepalive" /> 抽中后自动为该机器开启本地后台保活</label>
+                <label class="check-row"><input type="checkbox" id="gachaAutoOpen" /> 抽中后自动在浏览器打开 Colab 页面</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">📡 实时抽卡状态与最近记录</div>
+                <div class="card-sub" id="gachaLiveLine">当前空闲</div>
+              </div>
+              <span class="tag cyan" id="gachaCountdownTag">等待启动</span>
+            </div>
+            <table class="table">
+              <thead>
+                <tr><th>时间</th><th>轮次</th><th>目标卡型</th><th>结果</th><th>详情</th></tr>
+              </thead>
+              <tbody id="gachaHistoryBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 3. Sessions & Keepalive -->
+        <section class="view" id="view-sessions">
+          <div class="card" style="margin-bottom: 14px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+              <div>
+                <div class="card-title">🖥️ 跨账号在线机器池与自动保活</div>
+                <div class="card-sub">统一查看所有 Google 账号下的在线 GPU、显存/24h 倒计时与独立自动保活</div>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-sm" id="btnSessionsRefresh">🔄 刷新全部账号会话</button>
+                <button class="btn btn-sm btn-danger-solid" id="btnSessionsStopAll">🛑 释放全部账号机器</button>
+              </div>
+            </div>
+            <div class="chip-bar" id="sessionAccountFilters"></div>
+          </div>
+          <div id="sessionsContainer"></div>
+        </section>
+
+        <!-- 4. One-Click Deploy -->
+        <section class="view" id="view-deploy">
+          <div class="grid-asymmetric">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">选择机器和用途</div>
+                <span id="presetHardware" class="tag cyan"></span>
+              </div>
+              <div class="form-group">
+                <label>选择要部署的在线 Colab 会话</label>
+                <select id="deploySessionSelect"></select>
+              </div>
+              <div id="presetMachine" class="model-note"></div>
+              <div class="chip-bar" id="presetFilterBar">
+                <button type="button" class="filter-chip active" data-pcat="qwen4" onclick="setPresetFilter('qwen4')">Qwen4</button>
+                <button type="button" class="filter-chip" data-pcat="all" onclick="setPresetFilter('all')">全部</button>
+                <button type="button" class="filter-chip" data-pcat="code" onclick="setPresetFilter('code')">写代码</button>
+                <button type="button" class="filter-chip" data-pcat="qwen" onclick="setPresetFilter('qwen')">Qwen</button>
+                <button type="button" class="filter-chip" data-pcat="media" onclick="setPresetFilter('media')">图像 / 音视频</button>
+                <button type="button" class="filter-chip" data-pcat="custom" onclick="setPresetFilter('custom')">自定义</button>
+                <button type="button" class="filter-chip" data-pcat="l4" onclick="setPresetFilter('l4')">L4 适用</button>
+              </div>
+              <div id="presetAdvice" class="model-note"></div>
+              <div class="card-sub">点选只看方案。开始部署会替换当前服务。</div>
+              <div class="preset-grid" id="presetGrid"></div>
+            </div>
+            <div class="card">
+              <div class="card-title" id="presetSelection"></div>
+              <div class="model-plan" id="modelPlan"></div>
+              <!-- Dynamic Preset Params -->
+              <div id="deployParamsBox" class="card" style="background: var(--bg-input); margin-top: 8px;"></div>
+
+              <div style="margin-top: 14px; display:flex; gap:10px;">
+                <button class="btn btn-primary btn-lg" id="btnStartDeploy">🚀 一键开始部署</button>
+                <button class="btn btn-danger" id="btnCancelDeploy" disabled>⏹ 中止当前部署</button>
+              </div>
+              <div class="card-head" style="margin-top: 20px">
+                <div>
+                  <div class="card-title">📟 实时部署输出控制台</div>
+                  <div class="card-sub" id="deployJobMeta">尚未开始部署</div>
+                </div>
+                <span class="tag" id="deployStatusTag">空闲</span>
+              </div>
+              <div class="terminal" id="deployTerminal" style="height: 360px; max-height: 360px;">等待发起部署任务...</div>
+              <div id="deployEndpointCard" style="margin-top: 12px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. Local Fixed Gateway -->
+        <section class="view" id="view-gateway">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">🔀 固定本地 OpenAI 接口（填一次永不改）</div>
+                  <div class="card-sub">支持 SSE 流式转发、多台 Colab GPU 负载均衡与断线故障转移</div>
+                </div>
+                <span class="tag emerald" id="gwRunBadge">运行中</span>
+              </div>
+
+              <div class="endpoint-box" style="margin-bottom: 14px;">
+                <div class="endpoint-row">
+                  <span>Base URL: <strong class="text-cyan" id="gwBaseUrl">http://127.0.0.1:8888/v1</strong></span>
+                  <button class="btn btn-sm" id="btnCopyGwUrl">复制</button>
+                </div>
+                <div class="endpoint-row">
+                  <span>API Key: <strong class="text-emerald" id="gwApiKeyDisp">—</strong></span>
+                  <button class="btn btn-sm" id="btnCopyGwKey">复制</button>
+                </div>
+                <div class="endpoint-row">
+                  <span>累计转发: <strong id="gwTotalReq">0</strong> · 活跃流: <strong class="text-cyan" id="gwActiveStreams">0</strong> · 失败: <strong class="text-rose" id="gwFailedReq">0</strong></span>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label>监听端口</label>
+                  <input type="number" id="gwPortInput" value="8888" />
+                </div>
+                <div class="form-group">
+                  <label>多机路由策略</label>
+                  <select id="gwStrategySelect">
+                    <option value="sticky_least_busy">KV 缓存粘性 + 最空闲（推荐 Coding Agent）</option>
+                    <option value="round_robin">均匀轮询（适合批量并发任务）</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>固定本地 API Key</label>
+                  <input type="text" id="gwKeyInput" />
+                </div>
+                <div class="form-group">
+                  <label>默认回退 Model Alias</label>
+                  <input type="text" id="gwDefaultModel" />
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <label class="check-row"><input type="checkbox" id="gwEnabledCheck" /> 启用本地网关服务</label>
+                <button class="btn btn-primary btn-sm" id="btnSaveGwCfg">💾 应用并重启网关</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">➕ 手动添加上游节点</div>
+                  <div class="card-sub">除一键部署自动接入外，也可手动挂载任意 Colab / 云端 OpenAI 地址组多机池</div>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>节点名称</label>
+                <input type="text" id="addUpName" placeholder="例如: A100-Node2" />
+              </div>
+              <div class="form-group">
+                <label>上游 Base URL（如 https://xxx.trycloudflare.com/v1）</label>
+                <input type="text" id="addUpUrl" placeholder="https://xxxx.trycloudflare.com/v1" />
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>上游 API Key</label>
+                  <input type="text" id="addUpKey" placeholder="sk-..." />
+                </div>
+                <div class="form-group">
+                  <label>模型别名</label>
+                  <input type="text" id="addUpModel" placeholder="Qwen4-35B-A3B-Uncensored" />
+                </div>
+              </div>
+              <button class="btn btn-success" id="btnAddUpstream">➕ 加入上游节点池</button>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom: 16px; border-color: rgba(56, 189, 248, 0.35);">
+            <div class="card-head">
+              <div>
+                <div class="card-title">📋 第三方工具填表参数参考（Cline / Roo Code / Cursor / Cherry Studio / Chatbox）</div>
+                <div class="card-sub">输入与输出共享上下文。以下为建议分配，可按客户端需求调整，请保留系统提示与工具调用的空间。</div>
+              </div>
+              <button class="btn btn-sm" id="btnCopyClientAll">📋 复制完整配置摘要</button>
+            </div>
+            <div id="gwClientGuideBox"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">🌐 当前上游节点池</div>
+                <div class="card-sub" id="gwUpstreamsHint">部署大模型后会自动注册到这里；旧隧道失效请及时清理以免请求先撞死链降速</div>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <span class="tag amber hidden" id="gwStaleWarnTag"></span>
+                <button class="btn btn-sm btn-danger" id="btnPruneUpstreams">🧹 一键测活并清理失效上游</button>
+              </div>
+            </div>
+            <table class="table">
+              <thead>
+                <tr><th>状态</th><th>名称 / 模型 / 上下文</th><th>上游地址</th><th>请求 / 延迟</th><th>操作</th></tr>
+              </thead>
+              <tbody id="upstreamsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 5.5 Embedded Resin Proxy Pool & Region Routing -->
+        <section class="view" id="view-proxy">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-head">
+              <div>
+                <div class="card-title">🌍 内置 Resin 智能代理池（免安装 · 零干扰本机 FlClash）</div>
+                <div class="card-sub">直接导入机场订阅，自动测速去重并按大区（US / SG / JP / EU）分池，为每个 Google 账号绑定专属粘性固定 IP</div>
+              </div>
+              <div style="display:flex; gap:7px; align-items:center; flex-wrap:wrap;">
+                <span class="tag" id="resinStatusTag">检测中...</span>
+                <button class="btn btn-sm btn-success" id="btnResinStart">▶ 启动内核</button>
+                <button class="btn btn-sm btn-danger" id="btnResinStop">⏹ 停止</button>
+                <button class="btn btn-sm" id="btnResinRefresh">🔄 刷新节点数</button>
+                <button class="btn btn-sm" id="btnOpenResinWeb">🌐 打开 Resin 高级后台</button>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>抽卡出口路由模式</label>
+                <select id="proxyModeSelect">
+                  <option value="system">跟随本机系统代理（默认）</option>
+                  <option value="resin">内置 Resin 地区代理池（推荐 · 选大区抽卡 + 账号粘性 IP）</option>
+                  <option value="custom">自定义代理地址列表</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Resin 内核监听端口 / 节点概况</label>
+                <div class="endpoint-box" style="margin:0; padding:7px 10px;">
+                  <div class="endpoint-row">
+                    <span class="mono" id="resinSummaryLine">127.0.0.1:2260 · 总节点 0 / 健康 0</span>
+                    <button class="btn btn-sm" id="btnProbeSystemEgress">🔍 测系统当前 IP</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:4px;">
+              <div style="display:flex; gap:18px; flex-wrap:wrap;">
+                <label class="check-row"><input type="checkbox" id="proxyAutoStartResin" /> 启动应用时自动拉起内置 Resin</label>
+                <label class="check-row"><input type="checkbox" id="proxyApplyAllTraffic" /> 日常保活/刷余额也走各自账号绑定的专属 IP 池（关闭则仅抽卡走 Resin，日常直连更稳）</label>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btnSaveProxyCfg">💾 保存路由模式</button>
+            </div>
+          </div>
+
+          <div class="grid-asymmetric">
+            <!-- Left: Region Selection Pool -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">🧭 抽卡大区出口池（勾选即参与轮询抽卡）</div>
+                  <div class="card-sub">Google Colab 按出口 IP 所在大区分配机房；美国区 G4/H100/A100 放货最足，亚洲区延迟最低</div>
+                </div>
+                <button class="btn btn-sm" id="btnResinInitRegions">✨ 同步大区池</button>
+              </div>
+              <div class="acc-pool-grid" id="resinRegionsGrid"></div>
+              <div class="endpoint-box" style="margin-top:8px;">
+                <div class="text-dim mono" style="font-size:12px;" id="proxyProbeOutput">点击任一大区右侧「测IP」可实时查看 Resin 为你分配的出口 IP、城市与延迟。</div>
+              </div>
+            </div>
+
+            <!-- Right: Airport Subscriptions -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">📡 导入机场配置 / 订阅（支持本地文件拖拽 · 自动清洗测速）</div>
+                  <div class="card-sub">兼容无后缀 Clash 文件（如 SakuraCat）、.yaml/.yml/.txt/.json、订阅链接与节点行</div>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>订阅名称（多文件导入时自动按文件名命名）</label>
+                  <input type="text" id="resinSubName" placeholder="留空则自动使用文件名，例如: SakuraCat" />
+                </div>
+                <div class="form-group">
+                  <label>导入方式</label>
+                  <select id="resinSubType">
+                    <option value="file" selected>📂 导入本地配置文件（推荐 · 拖拽 / 多选）</option>
+                    <option value="remote">🔗 订阅链接 URL（自动定时更新）</option>
+                    <option value="local">📋 直接粘贴节点文本 / YAML / Base64</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-group" id="resinSubFileWrap">
+                <div class="drop-zone" id="resinDropZone">
+                  <input type="file" id="resinSubFileInput" multiple class="hidden" />
+                  <div class="drop-zone-icon">📁</div>
+                  <div class="drop-zone-title">拖拽 Clash / 节点配置文件到这里，或 <span class="text-cyan">点击选择文件</span></div>
+                  <div class="drop-zone-sub">支持同时多选导入 · 兼容无扩展名文件（如 SakuraCat）、.yaml、.yml、.txt、.json</div>
+                </div>
+                <div id="resinSelectedFiles" class="selected-files-list hidden"></div>
+              </div>
+
+              <div class="form-group hidden" id="resinSubUrlWrap">
+                <label>机场订阅 URL（http:// 或 https://）</label>
+                <input type="text" id="resinSubUrl" placeholder="https://example.com/api/v1/client/subscribe?token=..." />
+              </div>
+
+              <div class="form-group hidden" id="resinSubContentWrap">
+                <label>粘贴节点内容（支持完整 Clash YAML、sing-box JSON、Base64 或每行一个 URI）</label>
+                <textarea class="code-area" style="min-height:86px;" id="resinSubContent" placeholder="proxies:\n  - name: ...\n或 vless://... / trojan://..."></textarea>
+              </div>
+
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                <label class="check-row" style="font-size:12px;">
+                  <input type="checkbox" id="resinFilterInfoNodes" checked />
+                  自动剥离 rules 规则并过滤「剩余流量/套餐到期」及不支持协议（如 macc）
+                </label>
+                <button class="btn btn-success" id="btnAddResinSub">➕ 导入到内置 Resin 代理池</button>
+              </div>
+
+              <div class="endpoint-box hidden" id="resinImportReport" style="margin-top:4px;"></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom: 16px; border-color: rgba(16, 185, 129, 0.32);">
+            <div class="card-head">
+              <div>
+                <div class="card-title">👥 多账号独立 IP 分工分配（彻底隔离 · 绝不串号 / 不误走香港）</div>
+                <div class="card-sub">给每个 Google 账号单独指定专属大区或下方自选的优质家宽/原生节点池；抽卡与日常流量严格只走该号自己的池子</div>
+              </div>
+              <button class="btn btn-sm" id="btnRefreshNodesOnly">🔄 刷新节点列表</button>
+            </div>
+            <table class="table">
+              <thead>
+                <tr><th>Google 账号</th><th>当前绑定出口池</th><th>快捷切换大区</th><th>精准选节点 / 实测出口 IP</th></tr>
+              </thead>
+              <tbody id="accountBindingsBody"></tbody>
+            </table>
+          </div>
+
+          <div class="card" style="margin-bottom: 16px; border-color: rgba(56, 189, 248, 0.32);">
+            <div class="card-head">
+              <div>
+                <div class="card-title">🔬 节点 IP 质量体检与自选池分配（家宽 / 机房 / 原生 / 广播）</div>
+                <div class="card-sub">一键批量扫描全部健康节点真实出口 IP 属性，按条件筛选打勾后直接分配给指定 Google 账号</div>
+              </div>
+              <div style="display:flex; gap:7px; flex-wrap:wrap;">
+                <button class="btn btn-sm btn-primary" id="btnScanIpQuality">🔬 一键检测全部节点 IP 质量</button>
+                <button class="btn btn-sm" id="btnRescanIpQuality" title="忽略 24h 缓存重新批量检测">🔄 强制重测</button>
+              </div>
+            </div>
+
+            <div class="chip-bar" id="ipQualityStatsBar" style="margin-bottom: 10px;"></div>
+
+            <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
+              <div class="chip-bar" id="ipCountryFilterBar">
+                <span class="text-muted" style="font-size:11.5px;">地区:</span>
+                <button type="button" class="filter-chip active" data-cc="ALL" onclick="setIpCountryFilter('ALL')">全部</button>
+                <button type="button" class="filter-chip" data-cc="US" onclick="setIpCountryFilter('US')">🇺🇸 美国</button>
+                <button type="button" class="filter-chip" data-cc="SG" onclick="setIpCountryFilter('SG')">🇸🇬 新加坡</button>
+                <button type="button" class="filter-chip" data-cc="JP" onclick="setIpCountryFilter('JP')">🇯🇵 日本</button>
+                <button type="button" class="filter-chip" data-cc="TW" onclick="setIpCountryFilter('TW')">🇹🇼 台湾</button>
+                <button type="button" class="filter-chip" data-cc="HK" onclick="setIpCountryFilter('HK')">🇭🇰 香港</button>
+                <button type="button" class="filter-chip" data-cc="EU" onclick="setIpCountryFilter('EU')">🇪🇺 欧洲</button>
+                <button type="button" class="filter-chip" data-cc="OTHER" onclick="setIpCountryFilter('OTHER')">🌐 其他</button>
+              </div>
+              <div class="chip-bar" id="ipAttrFilterBar">
+                <span class="text-muted" style="font-size:11.5px;">质量:</span>
+                <button type="button" class="filter-chip active" data-attr="ALL" onclick="setIpAttrFilter('ALL')">全部属性</button>
+                <button type="button" class="filter-chip" data-attr="RESIDENTIAL" onclick="setIpAttrFilter('RESIDENTIAL')">🏠 仅住宅家宽/移动</button>
+                <button type="button" class="filter-chip" data-attr="NATIVE" onclick="setIpAttrFilter('NATIVE')">✨ 仅原生 IP</button>
+                <button type="button" class="filter-chip" data-attr="NO_BROADCAST" onclick="setIpAttrFilter('NO_BROADCAST')">🚫 排除广播</button>
+                <button type="button" class="filter-chip" data-attr="IDC" onclick="setIpAttrFilter('IDC')">🏢 机房 IDC</button>
+                <button type="button" class="filter-chip" data-attr="BROADCAST" onclick="setIpAttrFilter('BROADCAST')">📡 疑似广播</button>
+              </div>
+              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <input type="text" id="ipNodeSearchInput" placeholder="🔍 搜索节点名 / 出口 IP / ISP（如 Comcast / 家宽 / 原生）..." style="flex:1; min-width:220px; background:var(--bg-input); color:var(--text-main); border:1px solid var(--border); border-radius:var(--radius-sm); padding:6px 10px; font-size:12.5px;" />
+                <label class="check-row" style="font-size:12px;"><input type="checkbox" id="ipOnlyHealthyCheck" checked /> 仅显示健康节点</label>
+              </div>
+            </div>
+
+            <div class="endpoint-box" style="margin-bottom: 10px; border-color: rgba(16, 185, 129, 0.35);">
+              <div class="endpoint-row" style="flex-wrap:wrap; gap:8px;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span style="font-size:12px;">目标分配账号:</span>
+                  <select id="ipAssignAccountSelect" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border-strong); border-radius:6px; padding:4px 9px; font-size:12.5px;"></select>
+                  <span class="tag emerald" id="ipSelectedCountLabel">已勾选 0 个节点</span>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm" id="btnIpSelectFiltered">☑ 全选当前筛选</button>
+                  <button type="button" class="btn btn-sm" id="btnIpClearSelection">清空勾选</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btnIpBindToAccount">🎯 绑定已选节点给该账号专属池</button>
+                </div>
+              </div>
+            </div>
+
+            <div style="max-height: 400px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm);">
+              <table class="table">
+                <thead style="position: sticky; top: 0; background: var(--bg-card); z-index: 2;">
+                  <tr><th style="width:36px;">选</th><th>节点名称</th><th>出口 IP / 国家城市</th><th>IP 属性（家宽/机房/原生/广播）</th><th>ISP / ASN</th><th>延迟</th><th>已绑定账号</th></tr>
+                </thead>
+                <tbody id="ipNodesBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-head">
+              <div class="card-title">📋 已导入的机场订阅列表</div>
+            </div>
+            <table class="table">
+              <thead>
+                <tr><th>名称</th><th>类型 / 来源</th><th>总节点 / 健康节点</th><th>状态</th><th>操作</th></tr>
+              </thead>
+              <tbody id="resinSubsBody"></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">🔌 自定义独立代理列表（可选，模式选“自定义代理列表”时生效）</div>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>地区备注</label><input type="text" id="customPxName" placeholder="例如: 美西端口 7891" /></div>
+              <div class="form-group"><label>代理 URL</label><input type="text" id="customPxUrl" placeholder="http://127.0.0.1:7891 或 socks5://..." /></div>
+            </div>
+            <button class="btn btn-sm btn-success" id="btnAddCustomProxy" style="margin-bottom:10px;">➕ 添加自定义代理</button>
+            <table class="table">
+              <thead><tr><th>名称</th><th>代理地址</th><th>操作</th></tr></thead>
+              <tbody id="customProxiesBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 6. Accounts & Settings -->
+        <section class="view" id="view-accounts">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">👥 多账号管理</div>
+              </div>
+              <div id="accountsList"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">➕ 新增 Colab 账号槽位（支持无限扩展）</div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>账号名称</label>
+                  <input type="text" id="newAccName" placeholder="例如: 年费 Pro / JIO Pro / 小号3" />
+                </div>
+                <div class="form-group">
+                  <label>会员等级标签</label>
+                  <input type="text" id="newAccTier" placeholder="Ultra 20x / 年费 Pro / JIO Pro / Free" value="Pro" />
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>备注邮箱（选填）</label>
+                  <input type="text" id="newAccEmail" placeholder="xxx@gmail.com" />
+                </div>
+                <div class="form-group">
+                  <label>认证模式</label>
+                  <select id="newAccAuthMode">
+                    <option value="oauth2">OAuth2 槽位（推荐 · 一键浏览器授权自动保存）</option>
+                    <option value="adc">ADC 凭证文件（支持多号真并发隔离）</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>ADC JSON 路径（仅 ADC 模式填写）</label>
+                <input type="text" id="newAccAdcPath" placeholder="C:\path\to\adc.json" />
+              </div>
+              <label class="check-row" style="margin-bottom: 12px; color: var(--text-muted); font-size: 12px;"><input type="checkbox" id="newAccPublicApi" /> 启用 `--public-api`（⚠️ 仅企业 GCP 白名单可用，个人账号请勿勾选！）</label>
+              <button class="btn btn-primary" id="btnCreateAccount">➕ 创建账号槽位</button>
+
+              <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border);">
+                <div class="card-title" style="margin-bottom: 10px;">🛠️ 应用基础设置</div>
+                <div class="form-group">
+                  <label>`colab.exe` 路径</label>
+                  <input type="text" id="settingColabExe" />
+                </div>
+                <label class="check-row" style="margin-bottom: 12px;">
+                  <input type="checkbox" id="settingMinTray" /> 点击窗口关闭按钮时最小化到系统托盘（保持抽卡/保活/网关继续运行）
+                </label>
+                <button class="btn btn-success btn-sm" id="btnSaveGeneralSettings">💾 保存应用设置</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Live Collapsible Log Drawer -->
+      <div class="log-drawer" id="logDrawer">
+        <div class="log-drawer-bar" id="logDrawerToggle">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <strong style="font-size:12px;">📜 实时系统日志</strong>
+            <div class="log-filters" onclick="event.stopPropagation()">
+              <button class="log-chip active" data-cat="all">全部</button>
+              <button class="log-chip" data-cat="gacha">抽卡</button>
+              <button class="log-chip" data-cat="keepalive">保活</button>
+              <button class="log-chip" data-cat="deploy">部署</button>
+              <button class="log-chip" data-cat="gateway">网关</button>
+              <button class="log-chip" data-cat="proxy">代理</button>
+              <button class="log-chip" data-cat="session">会话</button>
+            </div>
+          </div>
+          <span class="text-muted" style="font-size:11.5px;" id="logCollapseLabel">▼ 收起</span>
+        </div>
+        <div class="log-body" id="logBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Remote Shell Modal -->
+  <div class="modal-backdrop hidden" id="execModal">
+    <div class="modal">
+      <div class="card-head">
+        <div class="card-title">💻 远程执行命令 · <span class="text-cyan mono" id="execModalSession"></span></div>
+        <button class="btn btn-sm" onclick="closeExecModal()">✕ 关闭</button>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>执行模式</label>
+          <select id="execModeSelect">
+            <option value="bash">Bash 命令</option>
+            <option value="python">Python 代码</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>快捷指令</label>
+          <select id="execQuickSnippet">
+            <option value="">-- 选择常用命令 --</option>
+            <option value="nvidia-smi && free -h && df -h /content">查看显卡 / 内存 / 磁盘</option>
+            <option value="tail -n 60 /content/qwen4_studio/logs/llama_server.log">查看 llama-server 最近 60 行日志</option>
+            <option value="curl -s http://127.0.0.1:8000/metrics | grep -E 'predicted_tokens_seconds|prompt_tokens_seconds|n_busy_slots|draft_tokens'">查看 llama-server 实时推理速率与 MTP 命中率</option>
+            <option value="ps aux | grep -E 'llama-server|cloudflared|ComfyUI|jupyter'">查看运行中的服务进程</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <textarea class="code-area" id="execCodeInput" placeholder="输入要在该 Colab GPU 上执行的命令..."></textarea>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:10px;">
+        <button class="btn btn-primary btn-sm" id="btnRunRemoteExec">▶ 立即执行</button>
+      </div>
+      <div class="terminal" id="execOutputBox" style="min-height: 150px;">等待执行...</div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="/static/models.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
